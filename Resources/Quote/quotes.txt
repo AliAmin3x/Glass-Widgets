@@ -1,0 +1,18 @@
+# Your quote list — one quote per line.
+# Format:  Quote text — Author      (author is optional; "-" or "—" both work)
+# Lines starting with # are ignored. Changes apply on the next quote, no restart needed.
+The secret of getting ahead is getting started. — Mark Twain
+It always seems impossible until it's done. — Nelson Mandela
+Well done is better than well said. — Benjamin Franklin
+Quality is not an act, it is a habit. — Will Durant
+The best way out is always through. — Robert Frost
+Simplicity is the ultimate sophistication. — Leonardo da Vinci
+What we think, we become. — Buddha
+Action is the foundational key to all success. — Pablo Picasso
+Small deeds done are better than great deeds planned. — Peter Marshall
+Energy and persistence conquer all things. — Benjamin Franklin
+You miss 100% of the shots you don't take. — Wayne Gretzky
+Do what you can, with what you have, where you are. — Theodore Roosevelt
+Stay hungry. Stay foolish. — Stewart Brand
+The journey of a thousand miles begins with one step. — Lao Tzu
+Make each day your masterpiece. — John Wooden
