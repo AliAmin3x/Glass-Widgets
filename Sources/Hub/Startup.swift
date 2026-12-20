@@ -58,8 +58,8 @@ enum Watchdog {
     private static func wanted(_ hub: Hub) -> [Helper] {
         var list: [Helper] = []
         let packOn = Catalog.pack.contains { hub.enabled.contains($0.id) }
-        if packOn || Login.engine.status == .enabled || Helper.engine.runningElsewhere { list.append(.engine) }
-        for h in Helper.widgets where h.service.status == .enabled || h.runningElsewhere { list.append(h) }
+        if packOn || Login.isOn(Catalog.engine) || Helper.engine.runningElsewhere { list.append(.engine) }
+        for h in Helper.widgets where Login.isOn(h.id) || h.runningElsewhere { list.append(h) }
         return list
     }
 
@@ -84,15 +84,22 @@ enum Watchdog {
         let broken = wanted(hub).filter { $0.running.isEmpty || $0.runningElsewhere }
         guard !broken.isEmpty else { return }
         for h in broken {
+            if Login.Fallback.installed(h.id) {
+                // Started by our own launch agent: just make launchd start it again.
+                if h.running.isEmpty { Login.Fallback.install(h.id) }
+                continue
+            }
             try? h.service.unregister()
             do {
                 try h.service.register()
                 // This copy owns it now; the one from elsewhere makes way and launchd starts ours.
                 h.running.forEach { $0.terminate() }
             } catch {
-                // macOS kept the login item with the other copy. That copy still works, so it's
-                // left running; a widget that isn't running at all gets launched in the second pass.
                 NSLog("Re-registering %@ failed: %@", h.id, "\(error)")
+                if h.running.isEmpty {
+                    Login.Fallback.install(h.id)          // not running at all: use our own launch agent
+                }
+                // Running from another copy: that copy still works, so it's left running.
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { MainActor.assumeIsolated { check(hub, retry: broken) } }

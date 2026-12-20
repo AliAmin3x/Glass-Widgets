@@ -421,7 +421,7 @@ final class Hub: ObservableObject {
         running = Set(Catalog.widgets.map(\.id).filter {
             !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty
         })
-        enabled = Set(Catalog.widgets.filter { $0.service.status == .enabled }.map(\.id))
+        enabled = Set(Catalog.widgets.filter { Login.isOn($0.process) }.map(\.id))
         needsApproval = Catalog.widgets.contains { $0.service.status == .requiresApproval }
             || Login.engine.status == .requiresApproval
         CFPreferencesAppSynchronize(Catalog.engine as CFString)
@@ -513,13 +513,14 @@ final class Hub: ObservableObject {
             } else {
                 CFPreferencesSetAppValue(w.key("enabled") as CFString, on as CFPropertyList, Catalog.engine as CFString)
                 CFPreferencesAppSynchronize(Catalog.engine as CFString)
-                Login.set(Login.engine, true)
+                Login.set(Catalog.engine, true)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.refreshStatus() }
             if on { Watchdog.schedule(self) }
             return
         }
-        Login.set(w.service, on)
+        Login.set(w.process, on)
+        if !on { HubLink.send("quit", to: w.id) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.refreshStatus() }
         if on { Watchdog.schedule(self) }
     }
@@ -560,15 +561,72 @@ enum Login {
     static let engine = SMAppService.agent(plistName: "\(Catalog.engine).plist")
     static var lastError: String?
 
-    static func set(_ s: SMAppService, _ on: Bool) {
+    static func service(_ id: String) -> SMAppService { SMAppService.agent(plistName: "\(id).plist") }
+
+    static func set(_ id: String, _ on: Bool) {
+        let s = service(id)
         do {
             if on { if s.status != .enabled { try s.register() } }
             else if s.status != .notRegistered { try s.unregister() }
+            if on, s.status == .enabled { Fallback.remove(id) }        // the login item works: no need for both
         } catch {
             NSLog("Login item change failed: %@", "\(error)")
             lastError = "\(error)"
+            // macOS refused (common for apps without an Apple Developer ID, or after an older copy
+            // registered first): start it with a plain per-user launch agent instead.
+            if on { Fallback.install(id) }
         }
+        if !on { Fallback.remove(id) }
         if s.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+    }
+
+    /// On, by either route: a login item macOS accepted, or the fallback launch agent.
+    static func isOn(_ id: String) -> Bool {
+        service(id).status == .enabled || Fallback.installed(id)
+    }
+
+    /// A launch agent in ~/Library/LaunchAgents that starts a widget from this copy of the app at
+    /// login and keeps it running. Used only when macOS won't register the login item.
+    @MainActor
+    enum Fallback {
+        static var folder: URL {
+            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents")
+        }
+        static func file(_ id: String) -> URL { folder.appendingPathComponent("\(id).plist") }
+
+        static func program(_ id: String) -> String? {
+            let exe = id == Catalog.engine ? "WidgetEngine" : Catalog.widgets.first { $0.id == id }?.app
+            return exe.map { Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/\($0).app/Contents/MacOS/\($0)").path }
+        }
+
+        /// Installed and pointing at this copy of the app.
+        static func installed(_ id: String) -> Bool {
+            guard let d = NSDictionary(contentsOf: file(id)), let args = d["ProgramArguments"] as? [String] else { return false }
+            return args.first == program(id)
+        }
+
+        static func install(_ id: String) {
+            guard let exe = program(id) else { return }
+            let plist: [String: Any] = [
+                "Label": id,
+                "ProgramArguments": [exe],
+                "AssociatedBundleIdentifiers": ["local.widgethub"],
+                "RunAtLoad": true,
+                "KeepAlive": ["SuccessfulExit": false],
+                "ProcessType": "Interactive",
+            ]
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            run(["bootout", "gui/\(getuid())/\(id)"])              // whatever was loaded under this label
+            guard (plist as NSDictionary).write(to: file(id), atomically: true) else { return }
+            run(["enable", "gui/\(getuid())/\(id)"])
+            run(["bootstrap", "gui/\(getuid())", file(id).path])   // starts it now (RunAtLoad)
+        }
+
+        static func remove(_ id: String) {
+            guard FileManager.default.fileExists(atPath: file(id).path) else { return }
+            run(["bootout", "gui/\(getuid())/\(id)"])
+            try? FileManager.default.removeItem(at: file(id))
+        }
     }
 
     /// First launch: the Widget Engine always runs (it owns the menu bar icon), and the Quote,
@@ -584,7 +642,7 @@ enum Login {
         var wantOn: [String: Bool] = [:]
         for id in Catalog.widgets.map(\.id) + [Catalog.engine] {
             let old = agents.appendingPathComponent("\(id).plist")
-            guard FileManager.default.fileExists(atPath: old.path) else { continue }
+            guard FileManager.default.fileExists(atPath: old.path), !Fallback.installed(id) else { continue }
             migrated = true
             wantOn[id] = !disabled.contains(id)
             run(["bootout", "gui/\(uid)/\(id)"])
@@ -593,7 +651,7 @@ enum Login {
         }
         if !migrated { for id in ["local.quotewidget", "local.clockwidget", "local.skywidget"] { wantOn[id] = true } }
         wantOn[Catalog.engine] = true
-        for (id, on) in wantOn where on { set(SMAppService.agent(plistName: "\(id).plist"), true) }
+        for (id, on) in wantOn where on { set(id, true) }
         d.set(true, forKey: "loginItemsSetUp")
     }
 
@@ -865,9 +923,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if Relocator.offerMoveIfNeeded() { return }       // relaunching from Applications
         Relocator.reregisterFromArguments()
         Login.setUp()
-        if Login.engine.status != .enabled, Login.engine.status != .requiresApproval { Login.set(Login.engine, true) }
+        if !Login.isOn(Catalog.engine), Login.engine.status != .requiresApproval { Login.set(Catalog.engine, true) }
         hub.refreshStatus()
         Watchdog.schedule(hub)
+        TrashWatch.start()
         buildMenu()
         w.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -910,16 +969,23 @@ enum Main {
         if CommandLine.arguments.contains("--login-items") {
             for id in [Catalog.engine] + Catalog.widgets.map(\.id) {
                 let s = SMAppService.agent(plistName: "\(id).plist")
-                print(id, ["not registered", "enabled", "requires approval", "not found"][min(3, s.status.rawValue)])
+                let fallback = MainActor.assumeIsolated { Login.Fallback.installed(id) }
+                print(id, ["not registered", "enabled", "requires approval", "not found"][min(3, s.status.rawValue)],
+                      fallback ? "(launch agent)" : "")
             }
             exit(0)
         }
         // `GlassWidgets --login-item local.syswidget off` turns one widget's login item on or off.
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--login-item"), args.count > i + 2 {
-            let s = SMAppService.agent(plistName: "\(args[i + 1]).plist")
-            do { if args[i + 2] == "on" { try s.register() } else { try s.unregister() }; print("ok") }
-            catch { print("failed:", error) }
+            let id = args[i + 1], on = args[i + 2] == "on"
+            let result: String = MainActor.assumeIsolated {
+                Login.lastError = nil
+                Login.set(id, on)
+                if !on { HubLink.send("quit", to: id) }
+                return Login.isOn(id) == on ? "ok" : "failed: \(Login.lastError ?? "unknown")"
+            }
+            print(result)
             exit(0)
         }
         let app = NSApplication.shared

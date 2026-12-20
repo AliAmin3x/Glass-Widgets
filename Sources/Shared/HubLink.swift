@@ -27,6 +27,7 @@ enum HubLink {
             MainActor.assumeIsolated { Announcer.shared.schedule(me) }
         }
         Announcer.shared.schedule(me)                  // "I'm running"
+        TrashWatch.start()
     }
 
     /// In the Hub: send a command to one widget (by bundle ID) or to all of them.
@@ -53,3 +54,100 @@ enum HubLink {
         }
     }
 }
+
+// MARK: - Quit when the app is moved to the Trash
+
+/// Every widget, the engine and the settings app watch the Glass Widgets app they live in. The
+/// moment it's moved to the Trash or deleted, they all quit and their login items are removed, so
+/// nothing is left running from an app that's gone. Moving the app anywhere else (say, from
+/// Downloads to Applications) is fine and changes nothing.
+@MainActor
+enum TrashWatch {
+    static let uninstalled = Notification.Name("local.widgethub.uninstalled")
+    static let labels = ["local.widgetengine", "local.quotewidget", "local.netwidget",
+                         "local.clockwidget", "local.skywidget", "local.syswidget"]
+
+    private static var source: DispatchSourceFileSystemObject?
+    private static var timer: Timer?
+    private static var fd: Int32 = -1
+
+    /// The outer Glass Widgets.app: a widget lives at <app>/Contents/Helpers/<widget>.app.
+    private static var appURL: URL {
+        let me = Bundle.main.bundleURL
+        let parent = me.deletingLastPathComponent()
+        return parent.lastPathComponent == "Helpers" ? parent.deletingLastPathComponent().deletingLastPathComponent() : me
+    }
+
+    /// Where the app was when this process started; agents pointing inside it belong to this copy.
+    private static var originalPath = ""
+
+    static func start() {
+        guard source == nil, timer == nil else { return }
+        originalPath = appURL.path
+        // Another part of the app noticed first: quit with it.
+        DistributedNotificationCenter.default().addObserver(forName: uninstalled, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { quit() }
+        }
+        // Moving the app to the Trash renames its folder: the file system tells us straight away.
+        fd = open(appURL.path, O_EVTONLY)
+        if fd >= 0 {
+            let s = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.rename, .delete, .revoke], queue: .main)
+            s.setEventHandler { MainActor.assumeIsolated { check() } }
+            s.resume()
+            source = s
+        }
+        // A slow check as well, in case an event is missed (or the app is deleted some other way).
+        timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in MainActor.assumeIsolated { check() } }
+    }
+
+    /// Where the app is now: followed through renames by the open file, else its original path.
+    private static func currentPath() -> String? {
+        if fd >= 0 {
+            var buf = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+            if fcntl(fd, F_GETPATH, &buf) != -1 { return String(cString: buf) }
+        }
+        let path = appURL.path
+        return FileManager.default.fileExists(atPath: path) ? path : nil
+    }
+
+    private static func check() {
+        guard let path = currentPath() else { return uninstall() }                     // deleted
+        let trashed = path.contains("/.Trash/") || path.contains("/.Trashes/")
+        if trashed || !FileManager.default.fileExists(atPath: path) { uninstall() }
+    }
+
+    private static var done = false
+
+    private static func uninstall() {
+        guard !done else { return }
+        done = true
+        // Tell everything else to quit, then stop launchd from starting any of it again.
+        DistributedNotificationCenter.default().postNotificationName(uninstalled, object: nil, userInfo: nil, deliverImmediately: true)
+        // The settings app's fallback launch agents for this copy go too.
+        let agents = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents")
+        for label in labels {
+            let f = agents.appendingPathComponent("\(label).plist")
+            if let args = NSDictionary(contentsOf: f)?["ProgramArguments"] as? [String],
+               args.first?.hasPrefix(originalPath + "/") == true {
+                try? FileManager.default.removeItem(at: f)
+            }
+        }
+        let mine = Bundle.main.bundleIdentifier ?? ""
+        for label in labels where label != mine {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+            p.arguments = ["bootout", "gui/\(getuid())/\(label)"]
+            p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+            try? p.run()
+            p.waitUntilExit()
+        }
+        quit()
+    }
+
+    private static func quit() {
+        done = true
+        // A normal exit: launchd's KeepAlive only restarts a widget that crashed.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { exit(0) }
+    }
+}
+
