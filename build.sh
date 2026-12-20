@@ -91,6 +91,7 @@ codesign --verify --deep --strict "$APP"       # stops the build here if signing
 mkdir -p build
 rm -rf "build/$APP_NAME.app"
 ditto "$STAGE/$APP_NAME.app" "build/$APP_NAME.app"
+CLEAN="$STAGE/$APP_NAME.app"     # the signed app, outside iCloud: install and zip from this one
 APP="build/$APP_NAME.app"
 echo "Built $APP"
 
@@ -98,7 +99,10 @@ case "$1" in
   --install)
     osascript -e "quit app \"$APP_NAME\"" 2>/dev/null || true
     rm -rf "/Applications/$APP_NAME.app"
-    cp -R "$APP" /Applications/
+    # Copied from build/ (on the iCloud Desktop) it would pick up Finder metadata that breaks the
+    # signature, and macOS then refuses to start the widgets' login items.
+    ditto --norsrc --noextattr "$CLEAN" "/Applications/$APP_NAME.app"
+    codesign --verify --deep --strict "/Applications/$APP_NAME.app"
     open "/Applications/$APP_NAME.app"
     echo "Installed /Applications/$APP_NAME.app"
     ;;
@@ -106,11 +110,11 @@ case "$1" in
     mkdir -p dist
     ZIP="dist/GlassWidgets-$VERSION.zip"
     rm -f "$ZIP"
-    ditto -c -k --keepParent "$APP" "$ZIP"
+    ditto -c -k --norsrc --noextattr --keepParent "$CLEAN" "$ZIP"
     if [[ -n "$SIGN_IDENTITY" && -n "$NOTARY_PROFILE" ]]; then
       xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
-      xcrun stapler staple "$APP"
-      rm -f "$ZIP"; ditto -c -k --keepParent "$APP" "$ZIP"
+      xcrun stapler staple "$CLEAN"
+      rm -f "$ZIP"; ditto -c -k --norsrc --noextattr --keepParent "$CLEAN" "$ZIP"
     fi
     echo "Release: $ZIP"
     ;;

@@ -516,10 +516,12 @@ final class Hub: ObservableObject {
                 Login.set(Login.engine, true)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.refreshStatus() }
+            if on { Watchdog.schedule(self) }
             return
         }
         Login.set(w.service, on)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.refreshStatus() }
+        if on { Watchdog.schedule(self) }
     }
 
     func restart(_ w: WidgetInfo) {
@@ -860,9 +862,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         w.setFrameAutosaveName("WidgetHubWindow")
         if w.frame.origin == .zero { w.center() }
         window = w
+        if Relocator.offerMoveIfNeeded() { return }       // relaunching from Applications
+        Relocator.reregisterFromArguments()
         Login.setUp()
         if Login.engine.status != .enabled, Login.engine.status != .requiresApproval { Login.set(Login.engine, true) }
         hub.refreshStatus()
+        Watchdog.schedule(hub)
         buildMenu()
         w.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
