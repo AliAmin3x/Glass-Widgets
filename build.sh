@@ -14,7 +14,7 @@ cd "$(dirname "$0")"
 
 APP_NAME="Glass Widgets"
 EXEC="GlassWidgets"
-VERSION="${VERSION:-1.0.0}"
+VERSION="${VERSION:-1.1.0}"
 MIN_MACOS="26.0"
 SWIFTC=(swiftc -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos$MIN_MACOS")
 
@@ -51,6 +51,7 @@ for entry in $parts; do
   "${SWIFTC[@]}" $srcs -o "$H/Contents/MacOS/$exe"
   cp Resources/$dir/Info.plist "$H/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$H/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion $MIN_MACOS" "$H/Contents/Info.plist"
   [[ -d Resources/$dir ]] && find Resources/$dir -type f ! -name Info.plist -exec cp {} "$H/Contents/Resources/" \;
 
   # Its login item, managed by macOS through the app (System Settings › General › Login Items).
@@ -74,6 +75,7 @@ echo "• $EXEC (settings app)"
 "${SWIFTC[@]}" $S/Hub/*.swift $S/Shared/HubLink.swift -o "$APP/Contents/MacOS/$EXEC"
 cp Resources/Hub/Info.plist "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion $MIN_MACOS" "$APP/Contents/Info.plist"
 cp Resources/Hub/AppIcon.icns "$APP/Contents/Resources/"
 
 # Sign inside-out: helpers first, then the app.

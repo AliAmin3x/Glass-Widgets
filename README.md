@@ -54,13 +54,21 @@ it looks.
 
 ## Install
 
-Download the latest `GlassWidgets.zip` from Releases, unzip it, and move **Glass Widgets** to your
-Applications folder. Open it and turn on the widgets you want.
+Download the latest `GlassWidgets-<version>.zip` from Releases and unzip it. Move **Glass Widgets**
+to your Applications folder *before* opening it: the widgets start at login from wherever the app
+was first opened, so a copy opened from Downloads keeps being used even after you move it. Then open
+it and turn on the widgets you want.
 
-If the release isn't notarized, macOS will refuse to open it the first time. Right-click the app,
-choose **Open**, then **Open** again. You only need to do this once.
+If the release isn't notarized, macOS blocks it the first time ("Apple could not verify…"):
 
-**Requires macOS 26 (Tahoe) or later.**
+1. Click **Done** on that message.
+2. Open **System Settings › Privacy & Security** and scroll down to Security.
+3. Next to "Glass Widgets was blocked", click **Open Anyway** and confirm with your password or Touch ID.
+
+You only need to do this once.
+
+**Requires macOS 26 (Tahoe) or later on an Apple Silicon Mac.** Intel Macs aren't supported by the
+release download; build from source on an Intel Mac to get a version for it.
 
 ## Build from source
 
