@@ -14,7 +14,7 @@ cd "$(dirname "$0")"
 
 APP_NAME="Glass Widgets"
 EXEC="GlassWidgets"
-VERSION="${VERSION:-1.1.0}"
+VERSION="${VERSION:-1.1.1}"
 MIN_MACOS="26.0"
 SWIFTC=(swiftc -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos$MIN_MACOS")
 
