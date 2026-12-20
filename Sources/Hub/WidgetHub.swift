@@ -563,7 +563,30 @@ enum Login {
 
     static func service(_ id: String) -> SMAppService { SMAppService.agent(plistName: "\(id).plist") }
 
+    /// Which widgets the user switched on, kept by the settings app itself. The launch jobs are
+    /// removed whenever the app is trashed or replaced (an update), so this is what brings the
+    /// same widgets back afterwards.
+    static func wanted(_ id: String) -> Bool {
+        (UserDefaults.standard.stringArray(forKey: "widgetsOn") ?? []).contains(id)
+    }
+
+    /// First run of a version that keeps the list: start it from what's on or running now.
+    static func seedWanted() {
+        guard UserDefaults.standard.object(forKey: "widgetsOn") == nil else { return }
+        let on = Catalog.widgets.map(\.id).filter {
+            isOn($0) || !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty
+        }
+        UserDefaults.standard.set(on, forKey: "widgetsOn")
+    }
+
+    private static func remember(_ id: String, _ on: Bool) {
+        var list = Set(UserDefaults.standard.stringArray(forKey: "widgetsOn") ?? [])
+        if on { list.insert(id) } else { list.remove(id) }
+        UserDefaults.standard.set(list.sorted(), forKey: "widgetsOn")
+    }
+
     static func set(_ id: String, _ on: Bool) {
+        remember(id, on)
         let s = service(id)
         do {
             if on { if s.status != .enabled { try s.register() } }
@@ -922,6 +945,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window = w
         if Relocator.offerMoveIfNeeded() { return }       // relaunching from Applications
         Relocator.reregisterFromArguments()
+        Login.seedWanted()
         Login.setUp()
         if !Login.isOn(Catalog.engine), Login.engine.status != .requiresApproval { Login.set(Catalog.engine, true) }
         hub.refreshStatus()

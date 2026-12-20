@@ -14,7 +14,7 @@ cd "$(dirname "$0")"
 
 APP_NAME="Glass Widgets"
 EXEC="GlassWidgets"
-VERSION="${VERSION:-1.1.1}"
+VERSION="${VERSION:-1.1.2}"
 MIN_MACOS="26.0"
 SWIFTC=(swiftc -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos$MIN_MACOS")
 
@@ -98,6 +98,8 @@ echo "Built $APP"
 case "$1" in
   --install)
     osascript -e "quit app \"$APP_NAME\"" 2>/dev/null || true
+    # Wait until it has really gone: opened while still quitting, macOS just shows the old one.
+    for _ in {1..50}; do pgrep -x "$EXEC" >/dev/null || break; sleep 0.1; done
     rm -rf "/Applications/$APP_NAME.app"
     # Copied from build/ (on the iCloud Desktop) it would pick up Finder metadata that breaks the
     # signature, and macOS then refuses to start the widgets' login items.

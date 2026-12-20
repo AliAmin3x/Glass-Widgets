@@ -414,9 +414,9 @@ final class WeatherStore: NSObject, ObservableObject, CLLocationManagerDelegate 
 
     nonisolated func locationManager(_ m: CLLocationManager, didFailWithError error: Error) {
         MainActor.assumeIsolated {
-            if coordinate == nil && manual == nil {
-                status = m.authorizationStatus == .denied ? .needsLocation : .offline
-            }
+            // Not knowing where we are isn't a network problem: ask for a city instead of
+            // blaming the weather service (which hasn't even been asked yet).
+            if coordinate == nil && manual == nil { status = .needsLocation }
         }
     }
 }
@@ -1249,7 +1249,8 @@ struct SkyWidgetView: View {
             Image(systemName: weather.status == .needsLocation ? "location.slash" : (weather.status == .offline ? "wifi.slash" : "cloud.sun"))
                 .symbolRenderingMode(.multicolor)
                 .font(.system(size: 26))
-            Text(weather.status == .needsLocation ? "Choose a city from the menu bar ☁︎ icon"
+            Text(weather.status == .needsLocation
+                 ? "Can’t find your location\nChoose a city in Glass Widgets › Sky › Choose City…"
                  : weather.status == .offline ? "Can’t reach the weather service" : "Looking at the sky…")
                 .font(.system(size: 12, weight: .medium))
                 .multilineTextAlignment(.center)

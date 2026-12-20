@@ -773,6 +773,11 @@ struct ClockWidgetView: View {
                 content(Moment(date: ctx.date, use24: state.use24Hour))
                     .padding(state.size.padding)
             }
+            // On hover the face slides down at full size, clearing the buttons at the top (the
+            // calendar line cancels this out and stays put). Done as an offset, not by changing the
+            // layout: a layout change made FitFirst jump to another scale mid-animation, which
+            // blanked the card and slid the face sideways.
+            .offset(y: state.hovering ? hoverShift : 0)
             .id(state.size)
             .transition(.opacity)
         }
@@ -802,6 +807,13 @@ struct ClockWidgetView: View {
         .animation(.easeInOut(duration: 0.45), value: state.hovering)
         .opacity(state.appeared ? 1 : 0)
         .padding(Config.shadowPadding)
+    }
+
+    /// How far the face slides down on hover so its top clears the buttons. Only the large card
+    /// has content up in the buttons' corner.
+    private var hoverShift: CGFloat {
+        guard state.size == .large else { return 0 }
+        return max(0, Config.controlInset + Config.controlSize + 4 - state.size.padding)
     }
 
     /// Each layout is tried at a few scales; the largest one that fits is used, so long months
@@ -849,15 +861,17 @@ struct ClockWidgetView: View {
                     DayBlock(m: m, style: style, s: 0.74 * f)
                     Spacer(minLength: 0)
                     DateBlock(m: m, style: style, s: 0.74 * f)
-                        .padding(.top, state.hovering ? Config.controlSize + 4 : 0)
                 }
                 Spacer(minLength: 2)
                 HStack { Spacer(minLength: 0); BigTime(m: m, style: style, size: 104 * f, paused: state.paused); Spacer(minLength: 0) }
                 Spacer(minLength: 4)
                 if state.showEvents {
-                    Swoosh().stroke(m.accent.opacity(0.7), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
-                        .frame(width: 70, height: 8).padding(.bottom, 6)
-                    EventsList(agenda: agenda, style: style, s: 0.8 * max(f, 0.85), limit: 2, use24: state.use24Hour)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Swoosh().stroke(m.accent.opacity(0.7), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                            .frame(width: 70, height: 8).padding(.bottom, 6)
+                        EventsList(agenda: agenda, style: style, s: 0.8 * max(f, 0.85), limit: 2, use24: state.use24Hour)
+                    }
+                    .offset(y: state.hovering ? -hoverShift : 0)     // stays where it is while the face slides
                 }
             }
         case .extraLarge:

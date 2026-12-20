@@ -80,13 +80,19 @@ enum TrashWatch {
 
     /// Where the app was when this process started; agents pointing inside it belong to this copy.
     private static var originalPath = ""
+    private static var inode: ino_t = 0
+    private static var device: dev_t = 0
 
     static func start() {
         guard source == nil, timer == nil else { return }
         originalPath = appURL.path
-        // Another part of the app noticed first: quit with it.
+        var st = stat()
+        if stat(originalPath, &st) == 0 { inode = st.st_ino; device = st.st_dev }
+        // Another part of the app noticed first: check our own copy too. Only quit if it's ours that
+        // went; during an update the old copy is removed just as the new one starts, and the new one
+        // must stay.
         DistributedNotificationCenter.default().addObserver(forName: uninstalled, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { quit() }
+            MainActor.assumeIsolated { check() }
         }
         // Moving the app to the Trash renames its folder: the file system tells us straight away.
         fd = open(appURL.path, O_EVTONLY)
@@ -100,20 +106,62 @@ enum TrashWatch {
         timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in MainActor.assumeIsolated { check() } }
     }
 
-    /// Where the app is now: followed through renames by the open file, else its original path.
-    private static func currentPath() -> String? {
+    /// Our copy is still in place: the folder we started from is still at the path it's known by,
+    /// and not in a Trash. Moved anywhere else (say, from Downloads to Applications) is fine. A
+    /// deleted or replaced folder can still report its old path, so its identity is checked too.
+    private static func intact() -> Bool {
+        var path = originalPath
         if fd >= 0 {
             var buf = [CChar](repeating: 0, count: Int(MAXPATHLEN))
-            if fcntl(fd, F_GETPATH, &buf) != -1 { return String(cString: buf) }
+            if fcntl(fd, F_GETPATH, &buf) != -1 { path = String(cString: buf) }
         }
-        let path = appURL.path
-        return FileManager.default.fileExists(atPath: path) ? path : nil
+        if path.contains("/.Trash/") || path.contains("/.Trashes/") { return false }
+        var st = stat()
+        guard stat(path, &st) == 0 else { return false }                            // gone
+        return st.st_ino == inode && st.st_dev == device                              // same folder
     }
 
+    /// A new Glass Widgets is where ours was: this is an update, not an uninstall.
+    private static func replaced() -> Bool {
+        Bundle(path: originalPath)?.bundleIdentifier == "local.widgethub"
+            && FileManager.default.fileExists(atPath: originalPath + "/Contents/Info.plist")
+    }
+
+    private static var pending = false
+
+
     private static func check() {
-        guard let path = currentPath() else { return uninstall() }                     // deleted
-        let trashed = path.contains("/.Trash/") || path.contains("/.Trashes/")
-        if trashed || !FileManager.default.fileExists(atPath: path) { uninstall() }
+        guard !done, !pending, !intact() else { return }
+        // Give an update a moment to put the new copy in place before deciding.
+        pending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            MainActor.assumeIsolated {
+                pending = false
+                if intact() { return }
+                if replaced() { relaunch() } else { uninstall() }
+            }
+        }
+    }
+
+    /// Updated: carry on from the new copy, keeping every login item and launch agent as it is.
+    private static func relaunch() {
+        done = true
+        let me = Bundle.main.bundleURL
+        let isHelper = me.deletingLastPathComponent().lastPathComponent == "Helpers"
+        let newURL = isHelper
+            ? URL(fileURLWithPath: originalPath).appendingPathComponent("Contents/Helpers/\(me.lastPathComponent)")
+            : URL(fileURLWithPath: originalPath)
+        // Started by launchd: an unsuccessful exit makes it start the job again, from the new copy.
+        if ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == Bundle.main.bundleIdentifier {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { exit(75) }
+            return
+        }
+        let cfg = NSWorkspace.OpenConfiguration()
+        cfg.activates = !isHelper
+        cfg.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: newURL, configuration: cfg) { _, _ in
+            DispatchQueue.main.async { exit(0) }
+        }
     }
 
     private static var done = false

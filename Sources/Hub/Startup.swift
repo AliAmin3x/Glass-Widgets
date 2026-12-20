@@ -59,7 +59,7 @@ enum Watchdog {
         var list: [Helper] = []
         let packOn = Catalog.pack.contains { hub.enabled.contains($0.id) }
         if packOn || Login.isOn(Catalog.engine) || Helper.engine.runningElsewhere { list.append(.engine) }
-        for h in Helper.widgets where Login.isOn(h.id) || h.runningElsewhere { list.append(h) }
+        for h in Helper.widgets where Login.isOn(h.id) || Login.wanted(h.id) || h.runningElsewhere { list.append(h) }
         return list
     }
 
@@ -84,6 +84,12 @@ enum Watchdog {
         let broken = wanted(hub).filter { $0.running.isEmpty || $0.runningElsewhere }
         guard !broken.isEmpty else { return }
         for h in broken {
+            if !Login.isOn(h.id), h.running.isEmpty {
+                // Switched on, but its launch job is gone (the app was updated or put back from
+                // the Trash): set it up again from this copy, by whichever route macOS allows.
+                Login.set(h.id, true)
+                continue
+            }
             if Login.Fallback.installed(h.id) {
                 // Started by our own launch agent: just make launchd start it again.
                 if h.running.isEmpty { Login.Fallback.install(h.id) }
