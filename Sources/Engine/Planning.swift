@@ -81,10 +81,14 @@ private struct NoCalendarAccess: View {
     var body: some View {
         VStack(spacing: 6) {
             Image(systemName: "calendar.badge.exclamationmark").font(.system(size: 22)).foregroundStyle(inkSoft)
-            Text("Allow calendar access in System Settings › Privacy & Security › Calendars.")
+            Text("Calendar access is off. Click to turn it on for Glass Widgets in Privacy & Security › Calendars.")
                 .font(.system(size: 11, weight: .medium)).foregroundStyle(inkSoft).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if let u = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Calendars") { NSWorkspace.shared.open(u) }
+        }
     }
 }
 
@@ -238,19 +242,44 @@ struct CalendarMonthView: View {
                     ZStack {
                         if let d {
                             let isToday = isThisMonth && d == today
+                            let dot: CGFloat = compact ? 2.5 : 4
+                            let disc = fontSize * 2
                             if isToday {
-                                Circle().fill(Color(Palette.red.1)).frame(width: fontSize * 1.85, height: fontSize * 1.85)
-                            }
-                            VStack(spacing: 1) {
-                                Text("\(d)").font(rounded(fontSize, isToday ? .bold : .medium)).monospacedDigit()
-                                    .foregroundStyle(isToday ? Color.white : inkStrong)
-                                HStack(spacing: 1.5) {
-                                    ForEach(Array((w.busyDays[d] ?? []).enumerated()), id: \.offset) { _, c in
-                                        Circle().fill(isToday ? Color.white : Color(c)).frame(width: compact ? 2.5 : 4, height: compact ? 2.5 : 4)
+                                // Today: a red-tinted glass disc with a soft bright rim.
+                                Circle()
+                                    .fill(LinearGradient(colors: [Color(Palette.red.1).opacity(0.62),
+                                                                  Color(Palette.red.1).opacity(0.30)],
+                                                         startPoint: .top, endPoint: .bottom))
+                                    .overlay(alignment: .top) {              // a soft glint near the top
+                                        Ellipse()
+                                            .fill(LinearGradient(colors: [.white.opacity(0.35), .clear],
+                                                                 startPoint: .top, endPoint: .bottom))
+                                            .frame(width: disc * 0.62, height: disc * 0.34)
+                                            .padding(.top, disc * 0.07)
                                     }
-                                }
-                                .frame(height: compact ? 2.5 : 4)
+                                    .frame(width: disc, height: disc)
+                                    .glassEffect(.regular.tint(Color(Palette.red.1).opacity(0.5)), in: .circle)
+                                    .overlay(
+                                        Circle().strokeBorder(
+                                            LinearGradient(colors: [.white.opacity(0.55), .white.opacity(0.08)],
+                                                           startPoint: .top, endPoint: .bottom),
+                                            lineWidth: 0.8)
+                                    )
+                                    .shadow(color: Color(Palette.red.1).opacity(0.35), radius: 6)
                             }
+                            // The number sits exactly in the middle; the event dots hang just below it
+                            // without pushing it up.
+                            Text("\(d)").font(rounded(fontSize, isToday ? .bold : .medium)).monospacedDigit()
+                                .foregroundStyle(isToday ? Color.white : inkStrong)
+                                .overlay(alignment: .bottom) {
+                                    HStack(spacing: 1.5) {
+                                        ForEach(Array((w.busyDays[d] ?? []).enumerated()), id: \.offset) { _, c in
+                                            Circle().fill(isToday ? Color.white : Color(c)).frame(width: dot, height: dot)
+                                        }
+                                    }
+                                    .fixedSize()
+                                    .offset(y: dot + (isToday ? disc * 0.12 : 2))
+                                }
                         }
                     }
                     .frame(height: compact ? 17 : 34)

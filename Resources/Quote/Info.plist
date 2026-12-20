@@ -2,8 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Quote Widget</string>
-  <key>CFBundleDisplayName</key><string>Quote Widget</string>
+  <key>CFBundleName</key><string>Glass Widgets</string>
+  <key>CFBundleDisplayName</key><string>Glass Widgets</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleIdentifier</key><string>local.quotewidget</string>
   <key>CFBundleExecutable</key><string>QuoteWidget</string>
   <key>CFBundlePackageType</key><string>APPL</string>

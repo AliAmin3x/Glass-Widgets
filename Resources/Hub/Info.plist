@@ -10,6 +10,16 @@
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
+  <!-- macOS asks for the widgets' permissions in the name of this app (they're its login items),
+       so the reasons have to be here, as well as in each widget. -->
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Your widgets show upcoming events on the clock, calendar and agenda.</string>
+  <key>NSCalendarsUsageDescription</key><string>Your widgets show upcoming events on the clock, calendar and agenda.</string>
+  <key>NSRemindersFullAccessUsageDescription</key><string>The To-dos widget shows your reminders and ticks them off when you click.</string>
+  <key>NSRemindersUsageDescription</key><string>The To-dos widget shows your reminders and ticks them off when you click.</string>
+  <key>NSLocationUsageDescription</key><string>The Sky widget shows the weather where you are, and the Wi-Fi widget shows your network's name. Only your approximate area is used.</string>
+  <key>NSLocationWhenInUseUsageDescription</key><string>The Sky widget shows the weather where you are, and the Wi-Fi widget shows your network's name. Only your approximate area is used.</string>
+  <key>NSPhotoLibraryUsageDescription</key><string>The Photo Frame widget shows a slideshow and "on this day" memories from your library.</string>
+  <key>NSAppleEventsUsageDescription</key><string>The Now Playing widget controls Music or Spotify, and Quick Toggles switches Dark Mode.</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>

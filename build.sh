@@ -14,7 +14,7 @@ cd "$(dirname "$0")"
 
 APP_NAME="Glass Widgets"
 EXEC="GlassWidgets"
-VERSION="${VERSION:-1.1.2}"
+VERSION="${VERSION:-1.1.3}"
 MIN_MACOS="26.0"
 SWIFTC=(swiftc -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos$MIN_MACOS")
 
@@ -53,6 +53,8 @@ for entry in $parts; do
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$H/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion $MIN_MACOS" "$H/Contents/Info.plist"
   [[ -d Resources/$dir ]] && find Resources/$dir -type f ! -name Info.plist -exec cp {} "$H/Contents/Resources/" \;
+  # Every part shows as Glass Widgets, with its icon, in permission prompts and Privacy & Security.
+  cp Resources/Hub/AppIcon.icns "$H/Contents/Resources/"
 
   # Its login item, managed by macOS through the app (System Settings › General › Login Items).
   cat > "$AGENTS/$bid.plist" <<PLIST
@@ -97,7 +99,8 @@ echo "Built $APP"
 
 case "$1" in
   --install)
-    osascript -e "quit app \"$APP_NAME\"" 2>/dev/null || true
+    # By bundle ID: every part of the app is named Glass Widgets, so quitting by name is ambiguous.
+    osascript -e 'quit app id "local.widgethub"' 2>/dev/null || true
     # Wait until it has really gone: opened while still quitting, macOS just shows the old one.
     for _ in {1..50}; do pgrep -x "$EXEC" >/dev/null || break; sleep 0.1; done
     rm -rf "/Applications/$APP_NAME.app"

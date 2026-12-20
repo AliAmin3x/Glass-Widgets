@@ -649,6 +649,13 @@ struct DateBlock: View {
     }
 }
 
+/// System Settings › Privacy & Security › Calendars, where Glass Widgets' calendar access is switched on.
+enum CalendarSettings {
+    static func open() {
+        if let u = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Calendars") { NSWorkspace.shared.open(u) }
+    }
+}
+
 /// Upcoming events, hand-lettered.
 struct EventsList: View {
     @ObservedObject var agenda: Agenda
@@ -661,7 +668,9 @@ struct EventsList: View {
         VStack(alignment: .leading, spacing: 7 * s) {
             switch agenda.access {
             case .denied:
-                note("Calendar access is off", detail: "Turn it on in System Settings › Privacy & Security › Calendars")
+                note("Calendar access is off", detail: "Click to turn it on for Glass Widgets in Privacy & Security › Calendars")
+                    .contentShape(Rectangle())
+                    .onTapGesture { CalendarSettings.open() }
             case .unknown:
                 note("Loading your day…", detail: nil)
             case .granted:
