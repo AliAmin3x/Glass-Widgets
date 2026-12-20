@@ -34,6 +34,21 @@ it looks.
 | **Year Progress** | How much of the day, month and year has gone |
 | **Breathing** | A calm breathing guide |
 | **Developer** | Git status of your projects, your GitHub contribution graph and open pull requests |
+| **Calendar** | A month view with dots on days that have events |
+| **Agenda** | What's left today and what's on tomorrow |
+| **Time Tracker** | Start and stop timers per project, with today's totals |
+| **Stocks & Crypto** | A watchlist with live prices and sparklines |
+| **News** | Headlines from the RSS feeds you choose |
+| **Currency** | Live exchange rates into the currencies you pick |
+| **Air Quality & UV** | The air quality index, particles and UV for your city |
+| **Activity** | Disk reads and writes, and the apps using the most CPU, memory or disk |
+| **Wi-Fi** | Signal, link speed and ping (never reads your IP address) |
+| **Uptime & Screen Time** | How long your Mac has been on, and how long you've used it today |
+| **Quick Toggles** | Dark Mode, Keep Awake, Do Not Disturb, Mute, desktop icons, Screen Off |
+| **Water & Mood** | Glasses of water and your mood, with a week view |
+| **Word & On This Day** | A word a day, or what happened on this date in history |
+| **Ambient Sounds** | Rain, ocean, fire and soft noise, generated on your Mac |
+| **Desk Scene** | A little landscape that follows the time and your weather, with a cat |
 
 <p align="center"><img src="docs/developer.png" width="344" alt="Developer widget with sample data"></p>
 

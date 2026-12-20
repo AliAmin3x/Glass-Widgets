@@ -15,6 +15,10 @@
   <key>NSRemindersFullAccessUsageDescription</key><string>The To-dos widget shows your reminders and ticks them off when you click.</string>
   <key>NSRemindersUsageDescription</key><string>The To-dos widget shows your reminders and ticks them off when you click.</string>
   <key>NSPhotoLibraryUsageDescription</key><string>The Photo Frame widget shows a slideshow and "on this day" memories from your library.</string>
-  <key>NSAppleEventsUsageDescription</key><string>The Now Playing widget reads the current song from Music or Spotify and plays, pauses or skips it.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>The Calendar and Agenda widgets show your events.</string>
+  <key>NSCalendarsUsageDescription</key><string>The Calendar and Agenda widgets show your events.</string>
+  <key>NSLocationUsageDescription</key><string>The Wi-Fi widget shows the name of your network. macOS only shares it with apps allowed to use location; your location itself is never used.</string>
+  <key>NSLocationWhenInUseUsageDescription</key><string>The Wi-Fi widget shows the name of your network. macOS only shares it with apps allowed to use location; your location itself is never used.</string>
+  <key>NSAppleEventsUsageDescription</key><string>The Now Playing widget controls Music or Spotify, and Quick Toggles switches Dark Mode.</string>
 </dict>
 </plist>

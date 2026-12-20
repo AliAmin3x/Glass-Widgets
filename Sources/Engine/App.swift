@@ -36,6 +36,21 @@ enum Pack {
         PackEntry(id: "yearprogress", name: "Year Progress", symbol: "chart.bar.fill") { YearProgressWidget() },
         PackEntry(id: "breathing", name: "Breathing", symbol: "wind") { BreathingWidget() },
         PackEntry(id: "dev", name: "Developer", symbol: "chevron.left.forwardslash.chevron.right") { DevWidget() },
+        PackEntry(id: "calendar", name: "Calendar", symbol: "calendar") { CalendarWidget() },
+        PackEntry(id: "agenda", name: "Agenda", symbol: "list.bullet.below.rectangle") { AgendaWidget() },
+        PackEntry(id: "tracker", name: "Time Tracker", symbol: "stopwatch") { TrackerWidget() },
+        PackEntry(id: "stocks", name: "Stocks & Crypto", symbol: "chart.line.uptrend.xyaxis") { StocksWidget() },
+        PackEntry(id: "news", name: "News", symbol: "newspaper") { NewsWidget() },
+        PackEntry(id: "currency", name: "Currency", symbol: "dollarsign.arrow.circlepath") { CurrencyWidget() },
+        PackEntry(id: "air", name: "Air Quality & UV", symbol: "aqi.medium") { AirWidget() },
+        PackEntry(id: "activity", name: "Activity", symbol: "internaldrive") { ActivityWidget() },
+        PackEntry(id: "wifi", name: "Wi-Fi", symbol: "wifi") { WiFiWidget() },
+        PackEntry(id: "uptime", name: "Uptime & Screen Time", symbol: "hourglass") { UptimeWidget() },
+        PackEntry(id: "toggles", name: "Quick Toggles", symbol: "switch.2") { TogglesWidget() },
+        PackEntry(id: "watermood", name: "Water & Mood", symbol: "drop.fill") { WaterMoodWidget() },
+        PackEntry(id: "daily", name: "Word & On This Day", symbol: "character.book.closed") { DailyWidget() },
+        PackEntry(id: "sounds", name: "Ambient Sounds", symbol: "headphones") { SoundsWidget() },
+        PackEntry(id: "scene", name: "Desk Scene", symbol: "mountain.2.fill") { SceneWidget() },
     ]
 
     static let standalone: [Standalone] = [

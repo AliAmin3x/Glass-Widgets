@@ -1,4 +1,4 @@
-// Widget Engine — hosts the Widget Pack (14 desktop widgets) in one lightweight process.
+// Widget Engine — hosts the Widget Pack (29 desktop widgets) in one lightweight process.
 //
 // Every widget gets the same card as the standalone widgets: native Liquid Glass or a theme,
 // Apple's fixed sizes, grid snapping that never overlaps another widget, hidden in Mission

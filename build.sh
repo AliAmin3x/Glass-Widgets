@@ -18,7 +18,11 @@ VERSION="${VERSION:-1.0.0}"
 MIN_MACOS="26.0"
 SWIFTC=(swiftc -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos$MIN_MACOS")
 
-APP="build/$APP_NAME.app"
+# Assembled and signed in a temporary folder: iCloud-synced folders (Desktop, Documents) keep adding
+# Finder metadata that codesign refuses. The signed app is then copied into build/.
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+APP="$STAGE/$APP_NAME.app"
 HELPERS="$APP/Contents/Helpers"
 AGENTS="$APP/Contents/Library/LaunchAgents"
 rm -rf "$APP"
@@ -78,8 +82,14 @@ if [[ -n "$SIGN_IDENTITY" ]]; then
 else
   SIGN=(codesign --force --sign -)
 fi
-for h in "$HELPERS"/*.app; do "${SIGN[@]}" "$h" >/dev/null 2>&1; done
-"${SIGN[@]}" "$APP" >/dev/null 2>&1
+xattr -cr "$APP"
+for h in "$HELPERS"/*.app; do "${SIGN[@]}" "$h" 2>&1 | grep -v "replacing existing signature" >&2 || true; done
+"${SIGN[@]}" "$APP" 2>&1 | grep -v "replacing existing signature" >&2 || true
+codesign --verify --deep --strict "$APP"       # stops the build here if signing didn't work
+mkdir -p build
+rm -rf "build/$APP_NAME.app"
+ditto "$STAGE/$APP_NAME.app" "build/$APP_NAME.app"
+APP="build/$APP_NAME.app"
 echo "Built $APP"
 
 case "$1" in

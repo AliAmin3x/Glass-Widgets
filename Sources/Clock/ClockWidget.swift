@@ -292,6 +292,173 @@ struct Swoosh: Shape {
     }
 }
 
+/// A four-point twinkle, drawn like a doodle.
+struct Sparkle: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let c = CGPoint(x: r.midX, y: r.midY), w = r.width / 2, h = r.height / 2, k: CGFloat = 0.18
+        p.move(to: CGPoint(x: c.x, y: c.y - h))
+        p.addQuadCurve(to: CGPoint(x: c.x + w, y: c.y), control: CGPoint(x: c.x + w * k, y: c.y - h * k))
+        p.addQuadCurve(to: CGPoint(x: c.x, y: c.y + h), control: CGPoint(x: c.x + w * k, y: c.y + h * k))
+        p.addQuadCurve(to: CGPoint(x: c.x - w, y: c.y), control: CGPoint(x: c.x - w * k, y: c.y + h * k))
+        p.addQuadCurve(to: CGPoint(x: c.x, y: c.y - h), control: CGPoint(x: c.x - w * k, y: c.y - h * k))
+        return p
+    }
+}
+
+/// The doodles that keep the time company.
+enum DoodleKind {
+    case sun, cloud, moon, star
+    /// Height as a share of the digits' size, and width per height.
+    var scale: CGFloat { switch self { case .sun: 0.26; case .cloud: 0.2; case .moon: 0.24; case .star: 0.18 } }
+    var aspect: CGFloat { self == .cloud ? 1.5 : 1 }
+}
+
+/// A doodle animated by Core Animation, so it moves on the GPU and costs almost no CPU:
+/// stars twinkle, the sun's rays turn and pulse, clouds drift, the moon rocks.
+struct Doodle: NSViewRepresentable {
+    let kind: DoodleKind
+    let color: NSColor
+    let phase: Double                  // 0…1, so two doodles don't move in step
+    var paused = false
+
+    func makeNSView(context: Context) -> DoodleView { DoodleView() }
+    func updateNSView(_ v: DoodleView, context: Context) { v.configure(kind, color, phase, paused) }
+}
+
+final class DoodleView: NSView {
+    private let body = CAShapeLayer()       // the sun's disc, the cloud, the moon, the star
+    private let rays = CAShapeLayer()       // the sun's rays
+    private var kind: DoodleKind?
+    private var rgba: [CGFloat] = []
+    private var phase = 0.0
+    private var color: NSColor = .white
+    private var builtSize: CGSize = .zero
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.masksToBounds = false
+        for l in [rays, body] { layer?.addSublayer(l) }
+        rays.lineCap = .round
+        rays.fillColor = nil
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func configure(_ k: DoodleKind, _ c: NSColor, _ ph: Double, _ paused: Bool) {
+        // Compare the colour by value: SwiftUI hands over a new NSColor object on every update.
+        let comps: [CGFloat] = {
+            guard let rgb = c.usingColorSpace(.sRGB) else { return [] }
+            return [rgb.redComponent, rgb.greenComponent, rgb.blueComponent, rgb.alphaComponent].map { ($0 * 100).rounded() }
+        }()
+        let changed = k != kind || comps != rgba || ph != phase
+        kind = k; rgba = comps; color = c; phase = ph
+        if changed { rebuild() }
+        let speed: Float = paused ? 0 : 1
+        if layer?.speed != speed { layer?.speed = speed }
+    }
+
+    override func layout() {
+        super.layout()
+        if bounds.size != builtSize { rebuild() }   // layout runs often; restarting would freeze the motion
+    }
+
+    private func rebuild() {
+        guard let kind, bounds.width > 0 else { return }
+        let b = bounds
+        builtSize = b.size
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        // Bounds and position (not frame), so the layers turn and scale about their middle.
+        for l in [body, rays] {
+            l.bounds = CGRect(origin: .zero, size: b.size)
+            l.position = CGPoint(x: b.midX, y: b.midY)
+            l.removeAllAnimations()
+            l.mask = nil
+        }
+        body.fillColor = color.cgColor
+        rays.strokeColor = color.cgColor
+        rays.path = nil
+        let r = CGRect(origin: .zero, size: b.size)
+        switch kind {
+        case .star:
+            body.path = Sparkle().path(in: r).cgPath
+            animate(body, "opacity", from: 1, to: 0.2, duration: 1.3)
+            animate(body, "transform.scale", from: 1, to: 0.55, duration: 1.3)
+            animate(body, "transform.rotation.z", from: -0.15, to: 0.15, duration: 2.6)
+        case .sun:
+            let c = CGPoint(x: r.midX, y: r.midY), w = r.width
+            body.path = CGPath(ellipseIn: r.insetBy(dx: w * 0.27, dy: w * 0.27), transform: nil)
+            let p = CGMutablePath()
+            for i in 0..<8 {
+                let a = Double(i) * .pi / 4
+                p.move(to: CGPoint(x: c.x + cos(a) * w * 0.36, y: c.y + sin(a) * w * 0.36))
+                p.addLine(to: CGPoint(x: c.x + cos(a) * w * 0.48, y: c.y + sin(a) * w * 0.48))
+            }
+            rays.path = p
+            rays.lineWidth = max(1.2, w * 0.07)
+            let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+            spin.fromValue = 0; spin.toValue = Double.pi * 2
+            spin.duration = 18; spin.repeatCount = .infinity
+            rays.add(spin, forKey: "spin")
+            animate(rays, "transform.scale", from: 0.88, to: 1.08, duration: 1.6)
+            animate(body, "transform.scale", from: 0.94, to: 1.04, duration: 1.6)
+        case .cloud:
+            let w = r.width, h = r.height, p = CGMutablePath()
+            p.addEllipse(in: CGRect(x: 0, y: h * 0.42, width: w * 0.42, height: h * 0.5))
+            p.addEllipse(in: CGRect(x: w * 0.2, y: h * 0.08, width: w * 0.46, height: h * 0.78))
+            p.addEllipse(in: CGRect(x: w * 0.5, y: h * 0.3, width: w * 0.42, height: h * 0.62))
+            p.addRoundedRect(in: CGRect(x: w * 0.1, y: h * 0.55, width: w * 0.8, height: h * 0.37),
+                             cornerWidth: h * 0.18, cornerHeight: h * 0.18)
+            body.path = p
+            body.fillRule = .nonZero
+            animate(body, "transform.translation.x", from: -w * 0.08, to: w * 0.08, duration: 3.4)
+            animate(body, "opacity", from: 0.95, to: 0.7, duration: 3.4)
+        case .moon:
+            let w = r.width
+            body.path = CGPath(ellipseIn: r.insetBy(dx: w * 0.1, dy: w * 0.1), transform: nil)
+            // A crescent: the disc with a shifted disc cut out of it.
+            let mask = CAShapeLayer()
+            mask.frame = r
+            let mp = CGMutablePath()
+            mp.addRect(r.insetBy(dx: -w, dy: -w))
+            mp.addEllipse(in: r.insetBy(dx: w * 0.1, dy: w * 0.1).offsetBy(dx: w * 0.3, dy: -w * 0.16))
+            mask.path = mp
+            mask.fillRule = .evenOdd
+            body.mask = mask
+            animate(body, "transform.rotation.z", from: -0.22, to: 0.12, duration: 2.8)
+            animate(body, "opacity", from: 1, to: 0.8, duration: 2.8)
+        }
+        CATransaction.commit()
+    }
+
+    /// A gentle back-and-forth that repeats forever, started part-way through by `phase`.
+    private func animate(_ l: CALayer, _ key: String, from: Double, to: Double, duration: Double) {
+        let a = CABasicAnimation(keyPath: key)
+        a.fromValue = from; a.toValue = to
+        a.duration = duration
+        a.autoreverses = true
+        a.repeatCount = .infinity
+        a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        a.timeOffset = phase * duration * 2
+        l.add(a, forKey: key)
+    }
+}
+
+/// A fat highlighter swipe, slightly uneven, to sit behind the minutes.
+struct MarkerSwipe: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX + r.width * 0.02, y: r.midY + r.height * 0.2))
+        p.addCurve(to: CGPoint(x: r.maxX, y: r.midY - r.height * 0.15),
+                   control1: CGPoint(x: r.minX + r.width * 0.35, y: r.minY),
+                   control2: CGPoint(x: r.minX + r.width * 0.7, y: r.maxY))
+        return p
+    }
+}
+
 // MARK: - Clock pieces
 
 /// Everything the lettering needs for one moment.
@@ -312,6 +479,24 @@ struct Moment {
     var month: String { date.formatted(.dateTime.month(.wide)).uppercased() }
     var shortMonth: String { date.formatted(.dateTime.month(.abbreviated)).uppercased() }
     var day: String { date.formatted(.dateTime.day()) }
+    /// A colour for the time of day: sunrise orange, lemony afternoon, pink evening, lavender night.
+    var accent: Color {
+        switch hour {
+        case 5..<12: return Color(red: 1.0, green: 0.72, blue: 0.45)
+        case 12..<17: return Color(red: 0.98, green: 0.88, blue: 0.45)
+        case 17..<22: return Color(red: 1.0, green: 0.56, blue: 0.70)
+        default: return Color(red: 0.70, green: 0.66, blue: 1.0)
+        }
+    }
+    /// The little animated doodles beside the time: a big one and a small one.
+    var doodles: (big: DoodleKind, small: DoodleKind) {
+        switch hour {
+        case 5..<12: return (.sun, .cloud)       // morning: the sun's rays turn, a cloud drifts by
+        case 12..<17: return (.cloud, .sun)      // afternoon: a cloud drifts, the sun peeks and glows
+        case 17..<22: return (.moon, .star)      // evening: the moon rocks, a first star twinkles
+        default: return (.star, .star)           // night: stars twinkle
+        }
+    }
     var greeting: String {
         switch hour {
         case 5..<12: return "MORNING"
@@ -325,41 +510,77 @@ struct Moment {
 let inkStrong = Ink.tone.opacity(0.9)
 let inkSoft = Ink.tone.opacity(0.62)
 
-/// The big time: hours high, minutes dropped and tilted, like hand lettering.
+/// The big time: hours high, minutes dropped and tilted, every digit at its own jaunty angle,
+/// with a marker swipe and two animated doodles (sun, cloud, moon or stars) for the time of day.
+/// All of it sits inside the view's own bounds, so the card's fitting sees its real size.
 struct BigTime: View {
     let m: Moment
     let style: Lettering
     let size: CGFloat
-    var stacked = false
+    var sparkles = true
+    var paused = false
+
+    private static let tilts: [Double] = [-6, 4, -3, 7]
+    private static let lifts: [CGFloat] = [0, -0.04, 0.02, -0.03]
 
     var body: some View {
-        HStack(alignment: .top, spacing: size * 0.04) {
-            digits(m.hh)
+        HStack(alignment: .top, spacing: size * 0.03) {
+            digits(m.hh, from: 0, color: inkStrong)
             VStack(spacing: size * 0.12) {
                 Circle().frame(width: size * 0.075, height: size * 0.075)
                 Circle().frame(width: size * 0.075, height: size * 0.075)
             }
-            .foregroundStyle(inkStrong)
-            .padding(.top, size * 0.36)
+            .foregroundStyle(m.accent.opacity(0.95))
+            .padding(.top, size * 0.34)
             HStack(alignment: .firstTextBaseline, spacing: size * 0.04) {
-                digits(m.mm)
+                digits(m.mm, from: 2, color: Color.white.opacity(0.94))
+                    .background(alignment: .bottom) {
+                        MarkerSwipe()
+                            .stroke(m.accent.opacity(0.62), style: StrokeStyle(lineWidth: size * 0.16, lineCap: .round))
+                            .blendMode(.plusLighter)
+                            .frame(height: size * 0.16)
+                            .padding(.horizontal, -size * 0.04)
+                            .offset(y: -size * 0.16)
+                    }
                 if let ap = m.ampm {
-                    Text(ap).font(style.caps(size * 0.16)).foregroundStyle(inkSoft).fixedSize()
+                    Text(ap).font(style.caps(size * 0.17)).foregroundStyle(m.accent)
+                        .rotationEffect(.degrees(8)).fixedSize()
                 }
             }
             .rotationEffect(.degrees(-4))
-            .offset(y: size * 0.2)
+            .padding(.top, size * 0.2)              // the drop, counted in the layout (an offset isn't)
         }
-        .frame(height: size * 1.05)
+        .overlay(alignment: .topTrailing) {
+            if sparkles {
+                let k = m.doodles.big
+                Doodle(kind: k, color: NSColor(m.accent), phase: 0, paused: paused)
+                    .frame(width: size * k.scale * k.aspect, height: size * k.scale)
+                    .offset(x: size * 0.04, y: -size * 0.02)
+            }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if sparkles {
+                let k = m.doodles.small
+                Doodle(kind: k, color: NSColor(m.accent).withAlphaComponent(0.9), phase: 0.55, paused: paused)
+                    .frame(width: size * k.scale * k.aspect * 0.72, height: size * k.scale * 0.72)
+                    .offset(x: size * 0.06, y: -size * 0.01)
+            }
+        }
     }
 
-    private func digits(_ s: String) -> some View {
-        Text(s)
-            .font(style.digits(size))
-            .foregroundStyle(inkStrong)
-            .contentTransition(.numericText())
-            .animation(.spring(duration: 0.6, bounce: 0.35), value: s)
-            .fixedSize()
+    private func digits(_ s: String, from: Int, color: Color) -> some View {
+        HStack(spacing: -size * 0.02) {
+            ForEach(Array(s.enumerated()), id: \.offset) { i, ch in
+                Text(String(ch))
+                    .font(style.digits(size))
+                    .foregroundStyle(color)
+                    .rotationEffect(.degrees(BigTime.tilts[(from + i) % 4]))
+                    .offset(y: size * BigTime.lifts[(from + i) % 4])
+                    .contentTransition(.numericText())
+                    .animation(.spring(duration: 0.6, bounce: 0.45), value: ch)
+                    .fixedSize()
+            }
+        }
     }
 }
 
@@ -377,8 +598,11 @@ struct DayBlock: View {
                     Text(m.greeting).font(style.caps(22 * s)).foregroundStyle(inkStrong)
                     Smiley(hour: m.hour, wink: m.minute % 2 == 0)
                         .frame(width: 26 * s, height: 26 * s)
+                        .background(Circle().fill(m.accent.opacity(0.42)).padding(2 * s))
+                        .rotationEffect(.degrees(m.minute % 2 == 0 ? 8 : -6))
+                        .animation(.spring(duration: 0.7, bounce: 0.5), value: m.minute)
                 }
-                Swoosh().stroke(inkSoft, style: StrokeStyle(lineWidth: 2 * s, lineCap: .round))
+                Swoosh().stroke(m.accent.opacity(0.8), style: StrokeStyle(lineWidth: 2.4 * s, lineCap: .round))
                     .frame(width: 46 * s, height: 8 * s)
             }
             Text("TODAY IS").font(style.caps(15 * s)).foregroundStyle(inkSoft)
@@ -389,7 +613,9 @@ struct DayBlock: View {
                     .fixedSize()
                     .padding(.horizontal, 12 * s)
                     .padding(.vertical, 5 * s)
+                    .background(Capsule().fill(m.accent.opacity(0.42)).offset(x: 2.5 * s, y: 2.5 * s))
                     .overlay(SketchPill().stroke(inkStrong, style: StrokeStyle(lineWidth: 2.2 * s, lineCap: .round)))
+                    .rotationEffect(.degrees(-3))
                 Flicks().stroke(inkSoft, style: StrokeStyle(lineWidth: 1.8 * s, lineCap: .round))
                     .frame(width: 12 * s, height: 22 * s)
             }
@@ -414,7 +640,9 @@ struct DateBlock: View {
                     .font(style.caps(22 * s))
                     .foregroundStyle(inkStrong)
                     .frame(width: 44 * s, height: 44 * s)
-                    .overlay(SketchCircle().stroke(inkStrong, style: StrokeStyle(lineWidth: 2.2 * s, lineCap: .round)))
+                    .background(Circle().fill(m.accent.opacity(0.34)).padding(4 * s))
+                    .overlay(SketchCircle().stroke(m.accent, style: StrokeStyle(lineWidth: 2.4 * s, lineCap: .round)))
+                    .rotationEffect(.degrees(6))
             }
         }
         .fixedSize()
@@ -433,7 +661,7 @@ struct EventsList: View {
         VStack(alignment: .leading, spacing: 7 * s) {
             switch agenda.access {
             case .denied:
-                note("Calendar access is off", detail: "Turn it on in System Settings › Privacy › Calendars")
+                note("Calendar access is off", detail: "Turn it on in System Settings › Privacy & Security › Calendars")
             case .unknown:
                 note("Loading your day…", detail: nil)
             case .granted:
@@ -450,7 +678,7 @@ struct EventsList: View {
         HStack(alignment: .firstTextBaseline, spacing: 8 * s) {
             Circle().fill(e.color.opacity(0.85)).frame(width: 7 * s, height: 7 * s)
                 .alignmentGuide(.firstTextBaseline) { d in d[.bottom] - 1 * s }
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 2 * s) {
                 Text(e.title)
                     .font(style.body(15 * s))
                     .foregroundStyle(inkStrong)
@@ -465,8 +693,11 @@ struct EventsList: View {
 
     private func note(_ title: String, detail: String?) -> some View {
         VStack(alignment: .leading, spacing: 2 * s) {
-            Text(title).font(style.body(15 * s)).foregroundStyle(inkStrong)
-            if let detail { Text(detail).font(style.body(11.5 * s)).foregroundStyle(inkSoft) }
+            Text(title).font(style.body(15 * s)).foregroundStyle(inkStrong).lineLimit(1).minimumScaleFactor(0.8)
+            if let detail {
+                Text(detail).font(style.body(11.5 * s)).foregroundStyle(inkSoft)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -483,6 +714,32 @@ struct EventsList: View {
         let f = DateFormatter()
         f.dateFormat = use24 ? "HH:mm" : "h:mm a"
         return f.string(from: d).uppercased()
+    }
+}
+
+// MARK: - Fitting
+
+/// Shows the first child that fits inside the card both ways, measured at its real size (fixed-size
+/// lettering included), and gives it the whole card so its spacers spread it out. The others are
+/// parked outside the card, where the card's clip hides them.
+struct FitFirst: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let probe = ProposedViewSize(width: bounds.width, height: nil)
+        let pick = subviews.firstIndex {
+            let s = $0.sizeThatFits(probe)
+            return s.width <= bounds.width + 0.5 && s.height <= bounds.height + 0.5
+        } ?? subviews.count - 1
+        for (i, v) in subviews.enumerated() {
+            if i == pick {
+                v.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: ProposedViewSize(bounds.size))
+            } else {
+                v.place(at: CGPoint(x: bounds.maxX + 10_000, y: bounds.minY), proposal: probe)
+            }
+        }
     }
 }
 
@@ -549,13 +806,12 @@ struct ClockWidgetView: View {
 
     /// Each layout is tried at a few scales; the largest one that fits is used, so long months
     /// ("SEPTEMBER") and wide times ("08:48") always fit, and short ones are drawn big.
-    private static let scales: [CGFloat] = [1, 0.92, 0.85, 0.78, 0.71, 0.64, 0.57]
+    private static let scales: [CGFloat] = [1, 0.94, 0.88, 0.82, 0.76, 0.7, 0.64, 0.58, 0.52]
 
     @ViewBuilder private func content(_ m: Moment) -> some View {
-        ViewThatFits(in: .horizontal) {
+        FitFirst {
             ForEach(ClockWidgetView.scales, id: \.self) { f in layout(m, f) }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @ViewBuilder private func layout(_ m: Moment, _ f: CGFloat) -> some View {
@@ -572,22 +828,21 @@ struct ClockWidgetView: View {
                     Text(m.day)
                         .font(style.caps(13)).foregroundStyle(inkStrong)
                         .frame(width: 28, height: 28)
-                        .overlay(SketchCircle().stroke(inkStrong, style: StrokeStyle(lineWidth: 1.8, lineCap: .round)))
+                        .overlay(SketchCircle().stroke(m.accent, style: StrokeStyle(lineWidth: 1.8, lineCap: .round)))
                 }
                 Spacer(minLength: 0)
-                BigTime(m: m, style: style, size: 56 * f).offset(y: -6)
+                BigTime(m: m, style: style, size: 56 * f, sparkles: false)
                 Spacer(minLength: 0)
-                Text(m.month).font(style.caps(12)).foregroundStyle(inkSoft).fixedSize()
+                Text(m.month).font(style.caps(12)).foregroundStyle(m.accent.opacity(0.85)).fixedSize()
             }
-            .frame(width: 136)
         case .medium:
             HStack(alignment: .center, spacing: 8 * f) {
                 DayBlock(m: m, style: style, s: 0.62 * f)
-                BigTime(m: m, style: style, size: 84 * f).offset(y: -10 * f)
-                DateBlock(m: m, style: style, s: 0.62 * f).offset(y: -12 * f)
+                Spacer(minLength: 0)
+                BigTime(m: m, style: style, size: 84 * f, paused: state.paused)
+                Spacer(minLength: 0)
+                DateBlock(m: m, style: style, s: 0.62 * f)
             }
-            .fixedSize()
-            .offset(y: 8)
         case .large:
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top, spacing: 10) {
@@ -596,35 +851,35 @@ struct ClockWidgetView: View {
                     DateBlock(m: m, style: style, s: 0.74 * f)
                         .padding(.top, state.hovering ? Config.controlSize + 4 : 0)
                 }
-                HStack { Spacer(minLength: 0); BigTime(m: m, style: style, size: 96 * f); Spacer(minLength: 0) }
-                    .padding(.top, 6)
+                Spacer(minLength: 2)
+                HStack { Spacer(minLength: 0); BigTime(m: m, style: style, size: 104 * f, paused: state.paused); Spacer(minLength: 0) }
                 Spacer(minLength: 4)
                 if state.showEvents {
-                    Swoosh().stroke(inkSoft, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                    Swoosh().stroke(m.accent.opacity(0.7), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
                         .frame(width: 70, height: 8).padding(.bottom, 6)
-                    EventsList(agenda: agenda, style: style, s: 0.8, limit: 2, use24: state.use24Hour)
+                    EventsList(agenda: agenda, style: style, s: 0.8 * max(f, 0.85), limit: 2, use24: state.use24Hour)
                 }
             }
-            .frame(width: 304)
         case .extraLarge:
             HStack(alignment: .center, spacing: 16 * f) {
                 DayBlock(m: m, style: style, s: 0.9 * f)
-                BigTime(m: m, style: style, size: 132 * f).offset(y: -14 * f)
+                Spacer(minLength: 0)
+                BigTime(m: m, style: style, size: 132 * f, paused: state.paused)
+                Spacer(minLength: 0)
                 if state.showEvents {
                     VStack(alignment: .leading, spacing: 10) {
                         DateBlock(m: m, style: style, s: 0.82 * f)
                             .frame(maxWidth: .infinity, alignment: .trailing)
-                        Swoosh().stroke(inkSoft, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                        Swoosh().stroke(m.accent.opacity(0.7), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
                             .frame(width: 60, height: 8)
                         EventsList(agenda: agenda, style: style, s: 0.86, limit: 3, use24: state.use24Hour)
                     }
                     .frame(width: 176)
                     .padding(.top, Config.controlSize)
                 } else {
-                    DateBlock(m: m, style: style, s: 0.95 * f).offset(y: -30 * f)
+                    DateBlock(m: m, style: style, s: 0.95 * f)
                 }
             }
-            .fixedSize()
         }
     }
 
